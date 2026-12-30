@@ -2025,6 +2025,38 @@ const command = (name, description, { admin = false } = {}) => {
   return admin ? c.setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild) : c;
 };
 
+const deferPrivately = (interaction) => interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+/**
+ * 명령어 결과를 채널에 무음(알림 없음)으로 올림.
+ * 명령어 답장은 "생각 중..." 단계를 거치면 무음 표시를 붙일 수 없어서, 답장은 나만 보기로 두고 결과만 일반 메시지로 보냄.
+ * 봇이 그 채널에 글을 쓸 수 없으면 나만 보기로 결과를 보여줌.
+ */
+async function sendQuietly(interaction, payload) {
+  const canSend = interaction.appPermissions?.has([
+    PermissionFlagsBits.ViewChannel, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles,
+    interaction.channel?.isThread() ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages,
+  ]);
+  if (interaction.channel && canSend) {
+    try {
+      await interaction.channel.send({
+        ...payload,
+        content: [payload.content, `-# ${interaction.user} 님이 /${interaction.commandName} 사용`].filter(Boolean).join('\n'),
+        allowedMentions: { parse: [] },
+        flags: MessageFlags.SuppressNotifications,
+      });
+      await interaction.deleteReply().catch(() => {});
+      return;
+    } catch (e) {
+      console.error('[명령어] 채널 전송 실패, 나만 보기로 대체:', e.message);
+    }
+  }
+  await interaction.editReply({
+    ...payload,
+    content: [payload.content, '-# 봇에게 이 채널의 메시지 보내기, 링크 첨부, 파일 첨부 권한이 없어서 나에게만 보여요.'].filter(Boolean).join('\n'),
+  });
+}
+
 /** /대화요약 사용 기록. 길드 ID -> { day, count, lastAt } */
 const summaryUsage = new Map();
 
@@ -2044,13 +2076,14 @@ const COMMANDS = [
       ))
       .addUserOption((o) => o.setName('대상').setDescription('다른 사람의 통계 보기 (기본: 나, 서버 전체면 무시됨)')),
     async execute(interaction) {
-      await interaction.deferReply();
+      await deferPrivately(interaction);
       const { guild } = interaction;
       const period = periodOf(interaction.options.getString('기간', true));
 
       if (interaction.options.getString('범위') === 'server') {
-        await interaction.editReply(await buildServerReportMessage(guild, period)
-          ?? `${period.label} 동안 집계된 서버 활동 기록이 없어요. (오늘 기록은 내일 새벽에 반영돼요)`);
+        const message = await buildServerReportMessage(guild, period);
+        if (message) await sendQuietly(interaction, message);
+        else await interaction.editReply(`${period.label} 동안 집계된 서버 활동 기록이 없어요. (오늘 기록은 내일 새벽에 반영돼요)`);
         return;
       }
 
@@ -2071,7 +2104,7 @@ const COMMANDS = [
       const card = await renderPersonalCard(report, {
         displayName: member.displayName, avatarURL: member.displayAvatarURL({ extension: 'png', size: 256 }), guildName: guild.name,
       }, period.label).catch(logCardError);
-      await interaction.editReply(withCard(buildReportEmbed(report, guild, period.label, member), card));
+      await sendQuietly(interaction, withCard(buildReportEmbed(report, guild, period.label, member), card));
     },
   },
   {
@@ -2095,16 +2128,18 @@ const COMMANDS = [
       .addBooleanOption((o) => o.setName('공개').setDescription('켜면 이 채널에 모두가 볼 수 있게 올림 (기본: 나만 보기)')),
     async execute(interaction) {
       const isPublic = interaction.options.getBoolean('공개') ?? false;
-      await interaction.deferReply(isPublic ? {} : { flags: MessageFlags.Ephemeral });
+      await deferPrivately(interaction);
       const now = dayjs();
       const year = now.month() === 11 ? now.year() + 1 : now.year(); // 12월에는 다가올 새해 카드
-      await interaction.editReply(await buildNewYearMessage(interaction.guild, year));
+      const message = await buildNewYearMessage(interaction.guild, year);
+      if (isPublic) await sendQuietly(interaction, message);
+      else await interaction.editReply(message);
     },
   },
   {
     data: command('과거기록백필', '서버가 생긴 날부터의 과거 메시지를 모아 일별로 집계합니다 (관리자 전용)', { admin: true }),
     async execute(interaction) {
-      await interaction.deferReply();
+      await deferPrivately(interaction);
       const { guild, channel } = interaction;
       const existing = (await db.getGuildConfig({ guildId: guild.id }))?.backfill;
 
@@ -2190,7 +2225,7 @@ const COMMANDS = [
       if (waitSec > 0) return refuse(`방금 요약했어요. ${waitSec}초 뒤에 다시 시도해주세요.`);
       if (usage.count >= CONFIG.AI_SUMMARY_DAILY_LIMIT) return refuse('오늘 요약 횟수를 다 썼어요. 내일 다시 시도해주세요.');
 
-      await interaction.deferReply();
+      await deferPrivately(interaction);
       if (range) {
         const exists = (id) => channel.messages.fetch({ message: id, cache: false }).then(() => true).catch(() => false);
         if (!(await exists(range.startId)) || (range.endId && !(await exists(range.endId)))) {
@@ -2224,13 +2259,12 @@ const COMMANDS = [
 
       const summary = await aiSummarize(guild, messages);
       if (!summary) return interaction.editReply('지금은 요약할 수 없어요. AI 사용 한도에 걸렸을 수 있으니 잠시 후 다시 시도해주세요.');
-      return interaction.editReply({
+      return sendQuietly(interaction, {
         embeds: [new EmbedBuilder()
           .setTitle(`📝 ${label} 대화 요약${channel ? ` · #${channel.name}` : ''}`)
           .setColor(0x4fe0b5)
           .setDescription([summary.overview, '', ...summary.points.map((p) => `**${p.title}**\n${p.detail}`)].join('\n'))
           .setFooter({ text: `공개 채널 메시지 ${fmt(messages.length)}개 기준${truncated ? ' (너무 많아 최근 것만)' : ''} · AI 요약이라 틀릴 수 있어요` })],
-        allowedMentions: { parse: [] },
       });
     },
   },
