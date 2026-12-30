@@ -5,8 +5,7 @@
   "main": "index.js",
   "type": "commonjs",
   "scripts": {
-    "start": "node index.js",
-    "deploy-commands": "node deploy-commands.js"
+    "start": "node index.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.2.1",
