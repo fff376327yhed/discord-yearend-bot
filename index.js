@@ -44,12 +44,27 @@ const CONFIG = {
   // Firestore 무료 플랜 하루 할당량(쓰기 2만/읽기 5만/삭제 2만) 전에 미리 멈추는 안전선
   FIRESTORE_DAILY_SAFETY_LIMITS: { writes: 18000, reads: 45000, deletes: 18000 },
 
-  // 단어 빈도에서 제외할 불용어 (ㅋㅋㅋ/ㅠㅠ 같은 자음·모음 반복은 자동 제외)
-  STOPWORDS: [
-    '이', '가', '은', '는', '을', '를', '에', '의', '도', '로', '으로',
-    '와', '과', '한', '하다', '있다', '없다', '그리고', '근데',
-    '음', '아', '그', '저', '것', '좀', '진짜', '그냥', '이제', '너무',
-  ],
+  // 유행어에서 뺄 흔한 말. 여기 추가하면 지난 기록에도 바로 적용됨 (ㅋㅋㅋ/ㅠㅠ/ㅇㅇ 같은 자음·모음은 자동 제외)
+  STOPWORDS: `
+    아니 아닌 아냐 아니야 아니면 아님 내가 네가 니가 나는 너는 나도 너도 나를 너를 나한테 너한테 우리 너희 얘가 쟤가 얘네 자기
+    지금 오늘 내일 어제 아까 이따 방금 요즘 나중에 이제 아직 벌써 이미 항상 맨날 다시 계속 빨리 갑자기
+    근데 그런데 그래서 그러면 그럼 그래도 그리고 그니까 그러니까 그래 하지만 왜냐면 일단 혹시 아마 역시 원래 결국 어차피 차라리
+    이거 저거 그거 이게 저게 그게 이건 저건 그건 여기 저기 거기 이런 저런 그런 이렇게 저렇게 그렇게 이러 그러 요거 이번 저번 다음
+    뭐야 뭐임 뭔데 뭐가 뭐지 뭐하 무슨 어떻게 어떤 어디 언제 누가 누구 왜케 얼마 몇개
+    진짜 정말 그냥 너무 완전 매우 엄청 약간 조금 많이 제일 가장 거의 제발 별로 레알 진심 솔직히 은근 살짝 대충
+    있다 없다 있는 없는 있어 없어 있음 없음 있고 없고 있으면 없으면 있는데 없는데 있네 없네 있지 없지 있었 없었
+    하다 하는 하고 해서 하면 하는데 하네 하지 했는데 했어 했음 했다 할게 할까 할거 해야 해줘 해봐 하자 한번 하는거 하던
+    되는 되면 되나 되네 됐어 됐다 된다 안돼 안됨 같은 같아 같음 같이 같은데 보고 보면 봤는데 봐봐 보니 가서 가면 와서 오면
+    좋아 좋은 맞아 맞음 맞는 몰라 모르 알아 알겠 아는 싶어 싶은 싶다 때문 정도 사람 생각 경우 처음 하나 두개 말고 말이 오케이
+    으로 에서 까지 부터 이가
+  `.split(/\s+/).filter(Boolean),
+
+  // 끝 글자가 조사처럼 보이지만 원래 그런 단어 — 조사 자르기에서 보호
+  KEEP_WORDS: `
+    고양이 떡볶이 호랑이 원숭이 어린이 놀이 종이 아이 나이 먹이 오이 회의 강의 주의 동의 의의 하나 바나나 누나 언니 가을 마을 노을
+    사과 결과 효과 학과 치과 문과 이과 평가 휴가 작가 국가 물가 정도 지도 속도 온도 태도 각도 제주도 불만 대만 낭만 서로 바로 따로 새로
+    진로 도로 피로 바다 수다 캐나다 필요 중요 동네 카페 아들 사랑 자랑 신랑 노랑 파랑 월요 금요 최고 광고 창고 중고 포로 기로 별로 네온
+  `.split(/\s+/).filter(Boolean),
 
   TOP_N: 5,
 
@@ -82,9 +97,18 @@ const CONFIG = {
 
   // AI (Groq) — 앞의 모델이 한도에 걸리면 다음 모델 사용 (한도는 모델마다 따로 계산됨)
   AI_MODELS: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
+  AI_DIGEST_CHUNKS: 3,         // 새벽 분석 때 하루 대화를 최대 몇 묶음으로 나눠 읽을지 (묶음마다 호출 1번)
   AI_CHAT_MAX_CHARS: 5000,     // 한 번에 보내는 대화 분량(글자). 분당 토큰 한도(8천) 때문에 크게 늘리면 실패함
   AI_SUMMARY_DAILY_LIMIT: 40,  // /대화요약 하루 최대 횟수 (서버당)
   AI_SUMMARY_COOLDOWN_SEC: 60, // /대화요약 재사용 대기시간 (서버당)
+
+  // 대화 끼어들기 — /끼어들기 켜기 로 켬
+  INTERJECT: {
+    dailyLimit: 50,       // 하루 AI 호출 수 (서버당)
+    cooldownMin: 10,      // 한 번 말한 뒤 같은 채널에서 쉬는 시간
+    silentCooldownMin: 3, // AI 가 안 끼어들기로 했을 때 쉬는 시간
+    chance: { swear: 0.5, mood: 0.25, normal: 0.03 }, // 욕 / 기쁨·속상함 표현 / 그 외 메시지에 반응할 확률
+  },
 
   FONT_FILE: path.join(__dirname, 'assets', 'fonts', 'NotoSansKR.ttf'),
   DATA_DIR: path.join(__dirname, 'data'),
@@ -169,7 +193,7 @@ const MENTION_RE = /<@!?\d+>|<#\d+>|<@&\d+>/g;
 const PUNCT_RE = /[^\p{L}\p{N}\s]/gu;
 const JAMO_ONLY_RE = /^[ㄱ-ㅎㅏ-ㅣ]+$/; // ㅋㅋㅋㅋ, ㅠㅠ, ㅇㅇ 등
 const SUFFIXES = [
-  '에게서', '으로써', '으로서', '에서는', '에서도', '이라도', '라도', '이지만', '지만',
+  '이라고', '라고', '이랑', '처럼', '인데', '이야', '에게서', '으로써', '으로서', '에서는', '에서도', '이라도', '라도', '이지만', '지만',
   '에서', '에게', '한테', '으로', '까지', '부터', '마저', '조차', '이나', '보다',
   '습니다', 'ㅂ니다', '했어요', '하네요', '하죠', '하는데',
   '거든요', '잖아요', '인데요', '인가요', '이에요', '예요',
@@ -178,22 +202,72 @@ const SUFFIXES = [
   '네', '죠', '요', '다',
 ].sort((a, b) => b.length - a.length); // 긴 것부터 매칭
 
-function stripSuffix(token) {
-  const suf = SUFFIXES.find((s) => token.length > s.length && token.endsWith(s));
+const KEEP_SET = new Set(CONFIG.KEEP_WORDS);
+
+function stripSuffix(token, keep = KEEP_SET) {
+  if (keep?.has(token)) return token;
+  const suf = SUFFIXES.find((x) => token.length > x.length && token.endsWith(x));
   return suf ? token.slice(0, -suf.length) : token;
 }
 
-const isCountableWord = (w) => w.length >= 2 && !JAMO_ONLY_RE.test(w) && !CONFIG.STOPWORDS.includes(w);
+const STOP_SET = new Set(CONFIG.STOPWORDS.flatMap((w) => [w, stripSuffix(w)]));
+const isCountableWord = (w) => w.length >= 2 && !JAMO_ONLY_RE.test(w) && !/^\d+$/.test(w) && !STOP_SET.has(w);
 
 function buildWordFreq(contents) {
   const freq = {};
   for (const content of contents) {
     const words = (content || '')
       .replace(URL_RE, ' ').replace(MENTION_RE, ' ').replace(CUSTOM_EMOJI_RE, ' ').replace(PUNCT_RE, ' ')
-      .split(/\s+/).map(stripSuffix).filter(isCountableWord);
+      .split(/\s+/).map((w) => stripSuffix(w)).filter(isCountableWord);
     for (const w of words) freq[w] = (freq[w] || 0) + 1;
   }
   return freq;
+}
+
+// ---- 욕 감지 ---- ("시발점", "10시발 버스", "새끼손가락" 같은 말은 제외)
+const SWEAR_RE = new RegExp([
+  '씨[0-9.~!^]*[발빨팔]', '(?<![가-힣\\d])(?:아|개|와|야|에이)?시[0-9.~!^]*발(?!점|역|표|전|행|택)', '(?<![ㄱ-ㅎ])(?:ㅅㅂ|ㅆㅂ|ㅂㅅ|ㅈㄹ|ㅈㄴ|ㅄ)(?![ㄱ-ㅎ])',
+  '병신', '지랄', '존나', '좆', '닥쳐', '염병', '엿\\s?먹', '미친\\s?(?:놈|년|새끼)',
+  '(?:개|이|저|그)\\s?새끼(?!\\s?(?:손가락|발가락|고양이|강아지|돼지|사자|곰|양|오리))', '새끼(?:야|들아)',
+].join('|'), 'g');
+const countSwears = (content) => (content || '').match(SWEAR_RE)?.length || 0;
+
+// ---- 유행 문장 ----
+/** 비교하기 좋게 정리: 링크/멘션/이모지/문장부호와 ㅋㅋ·ㅠㅠ 제거 */
+function phraseTokens(content) {
+  if (!content || /\d{4,}/.test(content)) return []; // 전화번호 같은 긴 숫자가 있으면 통째로 제외
+  return content.replace(URL_RE, ' ').replace(MENTION_RE, ' ').replace(CUSTOM_EMOJI_RE, ' ').replace(PUNCT_RE, ' ')
+    .split(/\s+/).filter((w) => w && !JAMO_ONLY_RE.test(w));
+}
+
+/** 하루 대화에서 여러 번 나온 2~6단어 표현을 셈. 두 명 이상이 쓰거나 한 명이 3번 넘게 쓴 것만 남김 */
+function findPhrases(messages) {
+  const stats = new Map(); // 표현 -> { n, users }
+  for (const m of messages) {
+    const tokens = phraseTokens(m.content);
+    const seen = new Set();
+    const note = (words) => {
+      const phrase = words.join(' ');
+      if (words.length < 2 || phrase.length < 4 || phrase.length > 30 || seen.has(phrase)) return;
+      if (!words.some((w) => isCountableWord(stripSuffix(w)))) return; // "아니 근데 내가" 처럼 흔한 말뿐이면 제외
+      seen.add(phrase);
+      const s = stats.get(phrase) ?? { n: 0, users: new Set() };
+      s.n += 1;
+      s.users.add(m.authorId);
+      stats.set(phrase, s);
+    };
+    if (tokens.length <= 6) note(tokens); // 문장 전체
+    for (const size of [2, 3]) for (let i = 0; i + size <= tokens.length; i++) note(tokens.slice(i, i + size));
+  }
+  const frequent = [...stats].filter(([, s]) => (s.users.size >= 2 && s.n >= 2) || s.n >= 3)
+    .map(([text, s]) => ({ text, n: s.n })).sort((a, b) => b.n - a.n || b.text.length - a.text.length);
+  return dropFragments(frequent).slice(0, 30);
+}
+
+/** "오늘 치킨" / "오늘 치킨 각이다" 처럼 겹치면 긴 문장만 남김 (짧은 쪽이 훨씬 자주 나오면 둘 다 유지) */
+function dropFragments(phrases) {
+  return phrases.filter((p) => !phrases.some((q) => q !== p && q.text.length > p.text.length
+    && ` ${q.text} `.includes(` ${p.text} `) && q.n >= p.n * 0.7));
 }
 
 // ============================================================================
@@ -559,6 +633,7 @@ async function rollupGuildDate(guildId, dateStr) {
       imageCount: 0, gifCount: 0, videoCount: 0,
       topReactedMessage: null,
       reactionsGivenCount: 0,
+      swearCount: 0,
     });
   };
 
@@ -583,6 +658,7 @@ async function rollupGuildDate(guildId, dateStr) {
     u.messageCount += 1;
     u.charCount += m.charCount || 0;
     u.wordCount += m.wordCount || 0;
+    u.swearCount += countSwears(m.content);
     u.imageCount += m.imageCount || 0;
     u.gifCount += m.gifCount || 0;
     u.videoCount += m.videoCount || 0;
@@ -634,7 +710,7 @@ async function runDailyMaintenance(guilds) {
         if (await db.hasAggregateForDate({ guildId, dateStr })) continue;
         const { aggregates, messages } = await rollupGuildDate(guildId, dateStr);
         if (aggregates.length) console.log(`[집계] ${guildId} / ${dateStr} 완료 (${aggregates.length}명)`);
-        await saveDailyDigest(guild, dateStr, messages).catch((e) => console.error(`[AI] ${dateStr} 분석 실패:`, e));
+        if (messages.length) await saveDailyDigest(guild, dateStr, messages).catch((e) => console.error(`[AI] ${dateStr} 분석 실패:`, e));
       }
 
       if (backfilling) {
@@ -676,6 +752,12 @@ function longestStreak(rows) {
   return longest;
 }
 
+/** 하루 욕 횟수. 이 기능이 생기기 전 기록은 저장된 단어 횟수로 대신 셈 */
+function swearsOf(agg) {
+  if (agg.swearCount !== undefined) return agg.swearCount;
+  return Object.entries(agg.wordFreq || {}).reduce((acc, [w, n]) => acc + (countSwears(w) ? n : 0), 0);
+}
+
 /** 개인/서버 리포트가 공통으로 쓰는 합산 */
 function buildCommon(rows) {
   const hourMap = mergeCounts(rows, 'hourCounts');
@@ -702,6 +784,7 @@ function buildCommon(rows) {
     totalVideos: sumBy(rows, 'videoCount'),
     totalMedia: sumBy(rows, 'imageCount') + sumBy(rows, 'gifCount') + sumBy(rows, 'videoCount'),
     totalReactionsGiven: sumBy(rows, 'reactionsGivenCount'),
+    totalSwears: rows.reduce((acc, a) => acc + swearsOf(a), 0),
     hours, peakHour: peak(hours),
     dows, peakDow: peak(dows),
     topChannels: topEntries(mergeCounts(rows, 'channelCounts')),
@@ -714,7 +797,7 @@ function buildCommon(rows) {
 
 // 저장된 단어는 조사/어미가 잘려 있으므로('떡볶이' -> '떡볶') 사전 단어도 같은 규칙으로 맞춤
 const TOPIC_MATCHERS = CONFIG.TOPICS.flatMap((topic, index) => topic.words.map((w) => {
-  const stripped = stripSuffix(w.toLowerCase());
+  const stripped = stripSuffix(w.toLowerCase(), null); // 예전 기록에는 보호 단어 없이 잘린 형태로 저장돼 있음
   return { index, prefix: stripped.length >= 2 ? stripped : w.toLowerCase() };
 })).sort((a, b) => b.prefix.length - a.prefix.length); // 더 구체적인(긴) 단어를 우선
 
@@ -806,13 +889,17 @@ function buildReport(userRows, guildRows, userId) {
   return report;
 }
 
-function buildServerReport(guildRows, digests = {}) {
+function buildServerReport(guildRows, digests = {}, noTease = []) {
   const report = buildCommon(guildRows);
   report.topUsers = rankUsers(guildRows);
   report.totalActiveUsers = report.topUsers.length;
   const { topics, byAI } = mergeTopics(guildRows, digests); // 개인별로는 만들지 않고 서버 전체만
   report.topics = topics;
   report.topicsByAI = byAI;
+
+  const phrases = {};
+  for (const d of new Set(guildRows.map((a) => a.dateStr))) for (const p of digests[d]?.phrases || []) add(phrases, p.text, p.n);
+  report.topPhrases = dropFragments(topEntries(phrases, 40).map(([t, n]) => ({ text: t, n }))).slice(0, CONFIG.TOP_N);
 
   // 사건은 대화가 많았던 날부터 3개를 골라 날짜순으로
   const messagesByDate = {};
@@ -824,6 +911,7 @@ function buildServerReport(guildRows, digests = {}) {
   // 수상자 — 메시지가 너무 적으면 비율이 왜곡돼서 10개 이상 보낸 멤버만
   report.nightOwl = null;
   report.reactionKing = null;
+  report.swearKing = null;
   const rowsByUser = {};
   for (const a of guildRows) (rowsByUser[a.userId] ??= []).push(a);
   for (const { userId, messageCount } of report.topUsers) {
@@ -832,6 +920,8 @@ function buildServerReport(guildRows, digests = {}) {
     const ratio = CONFIG.NIGHT_HOURS.reduce((acc, h) => acc + (hourMap[h] || 0), 0) / messageCount;
     const given = sumBy(rowsByUser[userId], 'reactionsGivenCount');
     if (ratio > (report.nightOwl?.ratio || 0)) report.nightOwl = { userId, ratio };
+    const swears = noTease.includes(userId) ? 0 : rowsByUser[userId].reduce((acc, a) => acc + swearsOf(a), 0);
+    if (swears > (report.swearKing?.count || 0)) report.swearKing = { userId, count: swears };
     if (given > (report.reactionKing?.count || 0)) report.reactionKing = { userId, count: given };
   }
   return report;
@@ -846,8 +936,8 @@ const aiCanReadChat = () => aiEnabled() && (process.env.AI_READ_CHAT || 'on').to
 const aiBlockedUntil = {}; // 모델별로 한도가 풀리는 시각
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
+const AI_TONE = '너는 디스코드 서버의 연말정산봇이다. 한국어 해요체로, 친구가 놀리듯 가볍고 다정하게 쓴다.';
 const AI_RULES = [
-  '너는 디스코드 서버의 연말정산봇이다. 한국어 해요체로, 친구가 놀리듯 가볍고 다정하게 쓴다.',
   '주어진 자료에 있는 내용만 쓰고, 없는 사실이나 숫자를 지어내지 않는다.',
   '욕설, 비하, 외모·성별·지역 비하 농담은 쓰지 않는다.',
   '건강, 연애, 가족 문제, 돈 사정, 정치, 종교, 따돌림이나 다툼처럼 민감한 얘기는 언급하지 않는다.',
@@ -862,11 +952,11 @@ const objectSchema = (properties) => ({
 const str = (description) => ({ type: 'string', description });
 
 /** AI 에 물어보고 schema 에 맞는 객체를 받음. 한도에 걸리면 maxWaitMs 안에서만 기다리고, 안 되면 예비 모델로 넘어감 */
-async function askAI({ task, data, schema, maxTokens = 900, maxWaitMs = 8000 }) {
+async function askAI({ task, data, schema, maxTokens = 900, maxWaitMs = 8000, tone = AI_TONE, models = CONFIG.AI_MODELS }) {
   if (!aiEnabled()) return null;
   const deadline = Date.now() + maxWaitMs;
   for (let round = 0; round < 3; round++) {
-    for (const model of CONFIG.AI_MODELS) {
+    for (const model of models) {
       if ((aiBlockedUntil[model] || 0) > Date.now()) continue;
       try {
         const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -878,7 +968,7 @@ async function askAI({ task, data, schema, maxTokens = 900, maxWaitMs = 8000 }) 
             reasoning_effort: 'low',
             max_completion_tokens: maxTokens,
             messages: [
-              { role: 'system', content: `${AI_RULES}\n\n[할 일]\n${task}` },
+              { role: 'system', content: `${tone}\n${AI_RULES}\n\n[할 일]\n${task}` },
               { role: 'user', content: typeof data === 'string' ? data : JSON.stringify(data) },
             ],
             response_format: { type: 'json_schema', json_schema: { name: 'result', strict: true, schema } },
@@ -898,7 +988,7 @@ async function askAI({ task, data, schema, maxTokens = 900, maxWaitMs = 8000 }) 
         console.error(`[AI] ${model} 호출 실패:`, e.message);
       }
     }
-    const wakeAt = Math.min(...CONFIG.AI_MODELS.map((m) => aiBlockedUntil[m] || 0));
+    const wakeAt = Math.min(...models.map((m) => aiBlockedUntil[m] || 0));
     if (wakeAt <= Date.now() || wakeAt > deadline) return null; // 한도 문제가 아니거나, 기다릴 수 있는 시간을 넘음
     await sleep(wakeAt - Date.now() + 200);
   }
@@ -944,17 +1034,19 @@ function isPublicChannel(guild, channelId) {
 }
 
 /**
- * 메시지 목록 -> AI 에 보낼 대화록. 작성자는 "멤버1" 같은 번호로 바꾸고 링크/연락처는 가림.
- * 길면 하루 전체에서 고르게 10구간을 뽑아 분량을 맞춤.
- * @returns {{ text: string, members: string[] }} members[n-1] 이 "멤버n" 의 유저 ID
+ * 메시지 목록 -> AI 에 보낼 대화록 줄. 작성자는 "멤버1" 같은 번호로 바꾸고 링크/연락처는 가림.
+ * 끊어서 보낸 말은 한 문장으로 이어 붙이고, 누구에게 한 답장인지도 표시해서 흐름을 정확히 읽게 함.
+ * @returns {{ lines: string[], members: string[] }} members[n-1] 이 "멤버n" 의 유저 ID
  */
-function buildTranscript(guild, messages, maxChars = CONFIG.AI_CHAT_MAX_CHARS) {
+function buildLines(guild, messages) {
   const members = [];
   const alias = (id) => {
     if (!members.includes(id)) members.push(id);
     return `멤버${members.indexOf(id) + 1}`;
   };
-  const lines = [...messages].sort((a, b) => a.createdAt - b.createdAt).map((m) => {
+  const turns = [];
+  const lastTurn = {}; // 채널별 마지막 발언
+  for (const m of [...messages].sort((a, b) => a.createdAt - b.createdAt)) {
     const body = (m.content || '')
       .replace(URL_RE, '[링크]')
       .replace(/<@!?(\d+)>/g, (_, id) => `@${alias(id)}`)
@@ -962,14 +1054,31 @@ function buildTranscript(guild, messages, maxChars = CONFIG.AI_CHAT_MAX_CHARS) {
       .replace(/<a?:(\w+):\d+>/g, ':$1:')
       .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[가림]')
       .replace(/\d[\d\s-]{7,}\d/g, '[가림]')
+      .replace(/([ㄱ-ㅎㅏ-ㅣ])\1{2,}/g, '$1$1')
       .replace(/\s+/g, ' ').trim();
-    if (!body) return null;
-    const channel = plain(guild.channels.cache.get(m.channelId)?.name, '채널');
-    return `${dayjs(m.createdAt).format('HH:mm')} #${channel} ${alias(m.authorId)}: ${[...body].slice(0, 100).join('')}`;
-  }).filter(Boolean);
+    if (!body) continue;
+    const last = lastTurn[m.channelId];
+    const isReply = m.replyToUserId && m.replyToUserId !== m.authorId;
+    if (last && !isReply && last.authorId === m.authorId && m.createdAt - last.at < 120000 && last.body.length < 200) {
+      last.body += ` / ${body}`;
+      last.at = m.createdAt;
+      continue;
+    }
+    const turn = { authorId: m.authorId, channelId: m.channelId, start: m.createdAt, at: m.createdAt, body, to: isReply ? alias(m.replyToUserId) : null };
+    lastTurn[m.channelId] = turn;
+    turns.push(turn);
+  }
+  const lines = turns.filter((t) => !/^[ㄱ-ㅎㅏ-ㅣ\s/.!?~]+$/.test(t.body)).map((t) => {
+    const channel = plain(guild.channels.cache.get(t.channelId)?.name, '채널');
+    return `${dayjs(t.start).format('HH:mm')} #${channel} ${alias(t.authorId)}${t.to ? `(${t.to}에게 답장)` : ''}: ${[...t.body].slice(0, 240).join('')}`;
+  });
+  return { lines, members };
+}
 
+/** 줄 목록을 maxChars 안으로 줄임. 길면 전체에서 고르게 10구간을 뽑음 */
+function sampleLines(lines, maxChars = CONFIG.AI_CHAT_MAX_CHARS) {
   const total = lines.reduce((acc, l) => acc + l.length + 1, 0);
-  if (total <= maxChars) return { text: lines.join('\n'), members };
+  if (total <= maxChars) return lines.join('\n');
   const BLOCKS = 10;
   const picked = [];
   for (let b = 0; b < BLOCKS; b++) {
@@ -981,7 +1090,16 @@ function buildTranscript(guild, messages, maxChars = CONFIG.AI_CHAT_MAX_CHARS) {
     }
     picked.push('(중략)');
   }
-  return { text: picked.join('\n'), members };
+  return picked.join('\n');
+}
+
+/** 시간순으로 최대 maxChunks 묶음으로 나눔. 한 번에 다 못 보내는 긴 대화를 나눠 읽어 빠지는 내용을 줄임 */
+function chunkLines(lines, maxChunks) {
+  const total = lines.reduce((acc, l) => acc + l.length + 1, 0);
+  const count = Math.min(maxChunks, Math.max(1, Math.ceil(total / CONFIG.AI_CHAT_MAX_CHARS)));
+  return Array.from({ length: count }, (_, i) => sampleLines(
+    lines.slice(Math.floor((i * lines.length) / count), Math.floor(((i + 1) * lines.length) / count))
+  ));
 }
 
 /** 개인: 맞춤 칭호 + 한 줄 평. 통계 숫자와 많이 쓴 단어만 보냄 */
@@ -1013,7 +1131,7 @@ function aiServerReview(r, monthly, key, maxWaitMs) {
         메시지: r.totalMessages, 활동멤버: r.totalActiveUsers, 음성채팅시간: Math.round(r.totalVoiceMinutes / 60),
         가장활발한시각: r.peakHour, 가장활발한요일: DOW_LABEL[r.peakDow] ?? null,
         주제비율: Object.fromEntries(r.topics.map((t) => [t.label, percentText(t.ratio)])),
-        유행어: r.topWords.map(([w]) => w), 월별: monthly, 사건: r.events.map((e) => `${e.dateStr} ${e.title}`),
+        유행어: r.topWords.map(([w]) => w), 유행문장: r.topPhrases.map((p) => p.text), 월별: monthly, 사건: r.events.map((e) => `${e.dateStr} ${e.title}`),
       },
       schema: objectSchema({ review: str('총평') }),
       maxWaitMs,
@@ -1022,31 +1140,41 @@ function aiServerReview(r, monthly, key, maxWaitMs) {
   });
 }
 
-/** 하루치 대화 -> 주제 비중 + 그날의 사건. 결과만 저장하고 원문은 저장하지 않음 */
-async function saveDailyDigest(guild, dateStr, messages) {
-  if (!aiCanReadChat()) return;
+/** 하루치 대화 -> 유행 문장(직접 셈) + 주제 비중과 사건(AI). 결과만 저장하고 원문은 저장하지 않음 */
+async function saveDailyDigest(guild, dateStr, messages, { useAI = true } = {}) {
   const usable = messages.filter((m) => !m.deleted && m.content && isPublicChannel(guild, m.channelId));
-  if (usable.length < 20) return; // 너무 적으면 사전 방식으로 충분
+  const digest = { phrases: findPhrases(usable), topics: {}, event: null };
+  if (useAI && aiCanReadChat() && usable.length >= 20) Object.assign(digest, await analyzeDay(guild, usable));
+  if (!digest.phrases.length && !digest.event && !Object.keys(digest.topics).length) return;
+  await db.saveDigest({ guildId: guild.id, dateStr, digest });
+}
+
+async function analyzeDay(guild, messages) {
   const labels = CONFIG.TOPICS.map((t) => t.label);
-  const res = await askAI({
-    task: [
-      `디스코드 서버의 하루 대화록이다. topics 에는 ${labels.join(', ')} 중 실제로 나온 주제와 대화에서 차지한 비중(percent, 0~100)을 넣는다. 어디에도 안 맞는 잡담은 뺀다.`,
-      'event 에는 그날 여러 명이 함께 반응한 기억할 만한 일을 title(15자 이내)과 detail(50자 이내 한 문장)로 쓴다. 특정 멤버를 지목하지 않는다. 마땅한 일이 없으면 null 로 둔다.',
-    ].join('\n'),
-    data: buildTranscript(guild, usable).text,
-    schema: objectSchema({
-      topics: { type: 'array', items: objectSchema({ label: { type: 'string', enum: labels }, percent: { type: 'number' } }) },
-      event: { anyOf: [objectSchema({ title: str('사건 이름'), detail: str('설명') }), { type: 'null' }] },
-    }),
-    maxTokens: 1200,
-    maxWaitMs: 90000,
-  });
-  if (!res) return;
   const topics = {};
-  for (const t of res.topics) if (t.percent > 0) add(topics, t.label, Math.min(100, t.percent));
-  const title = replaceMembers(cleanAI(res.event?.title, 24), () => null);
-  const detail = replaceMembers(cleanAI(res.event?.detail, 80), () => null);
-  await db.saveDigest({ guildId: guild.id, dateStr, digest: { topics, event: title && detail ? { title, detail } : null } });
+  let best = null;
+  for (const chunk of chunkLines(buildLines(guild, messages).lines, CONFIG.AI_DIGEST_CHUNKS)) {
+    const res = await askAI({
+      task: [
+        `디스코드 서버의 대화록이다. " / " 는 같은 사람이 이어서 보낸 말이다. 단어만 보지 말고 문장의 뜻과 앞뒤 흐름으로 판단한다. (예: "롤 말아먹었다"는 음식이 아니라 게임)`,
+        `topics 에는 ${labels.join(', ')} 중 실제로 나온 주제와 대화에서 차지한 비중(percent, 0~100)을 넣는다. 어디에도 안 맞는 잡담은 뺀다.`,
+        'event 에는 여러 명이 함께 반응한 기억할 만한 일을 title(15자 이내), detail(50자 이내 한 문장), impact(얼마나 떠들썩했는지 1~5)로 쓴다. 특정 멤버를 지목하지 않는다. 마땅한 일이 없으면 null 로 둔다.',
+      ].join('\n'),
+      data: chunk,
+      schema: objectSchema({
+        topics: { type: 'array', items: objectSchema({ label: { type: 'string', enum: labels }, percent: { type: 'number' } }) },
+        event: { anyOf: [objectSchema({ title: str('사건 이름'), detail: str('설명'), impact: { type: 'integer' } }), { type: 'null' }] },
+      }),
+      maxTokens: 1200,
+      maxWaitMs: 90000,
+    });
+    if (!res) continue;
+    for (const t of res.topics) if (t.percent > 0) add(topics, t.label, Math.min(100, t.percent));
+    if (res.event && res.event.impact > (best?.impact || 0)) best = res.event;
+  }
+  const title = replaceMembers(cleanAI(best?.title, 24), () => null);
+  const detail = replaceMembers(cleanAI(best?.detail, 80), () => null);
+  return { topics, event: title && detail ? { title, detail } : null };
 }
 
 const canReadHistory = (guild, channel) => channel.permissionsFor(guild.members.me)
@@ -1061,7 +1189,7 @@ async function fetchRange(channel, startId, endId, maxPages) {
     const reachedStart = batch.length < 100 || BigInt(batch[batch.length - 1].id) <= BigInt(startId);
     for (const m of batch) {
       if (m.author.bot || BigInt(m.id) < BigInt(startId)) continue;
-      messages.push({ content: m.content, authorId: m.author.id, channelId: channel.id, createdAt: m.createdTimestamp });
+      messages.push({ content: m.content, authorId: m.author.id, channelId: channel.id, createdAt: m.createdTimestamp, replyToUserId: m.mentions?.repliedUser?.id ?? null });
     }
     if (reachedStart) return { messages, truncated: false };
     before = batch[batch.length - 1].id;
@@ -1095,25 +1223,146 @@ function parseMessageRef(input, fallbackChannelId) {
 }
 
 async function aiSummarize(guild, messages) {
-  const { text: transcript, members } = buildTranscript(guild, messages);
-  const res = await askAI({
-    task: '디스코드 대화록을 못 본 사람을 위해 요약한다. overview 는 전체 분위기 한 문장(60자 이내), points 는 중요한 얘기부터 2~5개. 각 point 는 title(15자 이내)과 detail(80자 이내)로 쓴다. 정해진 약속이나 결정이 있으면 꼭 넣는다. 사람은 대화록의 "멤버1" 표기를 그대로 쓴다.',
-    data: transcript,
+  const { lines, members } = buildLines(guild, messages);
+  const chunks = chunkLines(lines, 2);
+  const parts = await Promise.all(chunks.map((data, i) => askAI({
+    task: [
+      '디스코드 대화록을 못 본 사람을 위해 요약한다. " / " 는 같은 사람이 이어서 보낸 말이다. 문장의 뜻과 누구에게 한 말인지까지 보고 정확하게 쓴다.',
+      `overview 는 전체 분위기 한 문장(60자 이내), points 는 중요한 얘기부터 ${chunks.length > 1 ? '1~3' : '2~5'}개. 각 point 는 title(15자 이내)과 detail(80자 이내)로 쓴다.`,
+      '정해진 약속이나 결정이 있으면 꼭 넣는다. 농담과 사실을 구분하고, 확실하지 않으면 쓰지 않는다. 사람은 대화록의 "멤버1" 표기를 그대로 쓴다.',
+    ].join('\n'),
+    data,
     schema: objectSchema({
       overview: str('전체 분위기'),
       points: { type: 'array', items: objectSchema({ title: str('소제목'), detail: str('내용') }) },
     }),
     maxTokens: 1500,
     maxWaitMs: 20000,
-  });
-  if (!res?.points?.length) return null;
+    // 두 묶음은 서로 다른 모델에 먼저 보내 분당 한도에 덜 걸리게 함
+    models: i % 2 ? [...CONFIG.AI_MODELS].reverse() : CONFIG.AI_MODELS,
+  })));
+  if (parts.some((p) => !p?.points?.length)) return null; // 반쪽짜리 요약을 전체인 것처럼 보여주지 않음
   await fetchMembers(guild, members);
   const names = namesOf(guild);
   const restore = (s) => replaceMembers(s, (n) => (members[n - 1] ? names.user(members[n - 1]) : null), escapeMarkdown);
   return {
-    overview: restore(cleanAI(res.overview, 120)),
-    points: res.points.slice(0, 5).map((p) => ({ title: restore(cleanAI(p.title, 30)), detail: restore(cleanAI(p.detail, 160)) })),
+    overview: parts.map((p) => restore(cleanAI(p.overview, 120))).join(' '),
+    points: parts.flatMap((p) => p.points.slice(0, chunks.length > 1 ? 3 : 5))
+      .map((p) => ({ title: restore(cleanAI(p.title, 30)), detail: restore(cleanAI(p.detail, 160)) })),
   };
+}
+
+// ---- 대화 끼어들기 ----
+const interjectConfigs = new Map(); // 길드 ID -> { enabled, channelId, noTease }
+async function getInterjectConfig(guildId) {
+  if (!interjectConfigs.has(guildId)) {
+    const saved = await db.getGuildConfig({ guildId });
+    interjectConfigs.set(guildId, { enabled: false, channelId: null, noTease: [], ...saved?.interject });
+    const live = JSON.parse(saved?.liveToday || 'null');
+    if (live) liveStats.set(guildId, live);
+  }
+  return interjectConfigs.get(guildId);
+}
+
+async function setInterjectConfig(guildId, patch) {
+  const next = { ...(await getInterjectConfig(guildId)), ...patch };
+  await db.saveGuildConfig({ guildId, config: { interject: next } });
+  interjectConfigs.set(guildId, next);
+}
+
+/** 오늘 멤버별 메시지/욕 횟수. 재배포해도 이어지도록 5분마다 저장 (JSON 문자열이라 날짜가 바뀌면 통째로 교체됨) */
+const liveStats = new Map(); // 길드 ID -> { day, users: { id: { messages, swears } }, calls }
+function liveOf(guildId) {
+  const day = dayjs().format('YYYY-MM-DD');
+  if (liveStats.get(guildId)?.day !== day) liveStats.set(guildId, { day, users: {}, calls: 0 });
+  return liveStats.get(guildId);
+}
+const dirtyLive = new Set();
+async function flushLiveStats() {
+  for (const guildId of [...dirtyLive]) {
+    dirtyLive.delete(guildId);
+    await db.saveGuildConfig({ guildId, config: { liveToday: JSON.stringify(liveStats.get(guildId)) } })
+      .catch((e) => console.error('[끼어들기] 오늘 기록 저장 실패:', e.message));
+  }
+}
+
+// 이런 말이 보이면 30분 동안 끼어들지 않음. 봇의 농담이 끼어들 자리가 아님
+const SERIOUS_RE = /자살|자해|죽고\s?싶|죽을래|살기\s?싫|사라지고\s?싶|우울증|장례|돌아가셨|성폭|성추행|학폭|왕따|따돌|가정폭력/;
+const MOOD_RE = /합격|붙었|축하|생일|이겼|성공|해냈|만점|드디어|승급|망했|망함|졌어|떨어졌|힘들|피곤|속상|짜증|슬프|지쳤|졸려|ㅠㅠ|ㅜㅜ/;
+
+const recentChats = new Map(); // 채널 ID -> 최근 메시지 최대 15개
+const interjectPausedUntil = new Map(); // 채널 ID -> 다시 말할 수 있는 시각
+
+const INTERJECT_TONE = [
+  '너는 디스코드 서버의 "통계봇"이다. 모든 걸 기록하고 통계 내는 게 삶의 낙인 깐깐한 기록원 캐릭터다. 친구처럼 반말로 짧게 말한다.',
+  '말투 예시: "어? 방금 욕했지? 기록 들어간다 📝" / "잠깐, 칭찬이 나왔네. 희귀 데이터라 따로 저장함" / "오늘 힘들었구나. 이런 날은 통계에서 빼줄게, 좀 쉬어"',
+  '"이 녀석", "미쳤네" 정도의 장난은 되지만 욕설, 외모·실력·가족 비하, 진심으로 상처 줄 말은 절대 쓰지 않는다.',
+].join('\n');
+
+async function maybeInterject(message) {
+  if (!aiCanReadChat()) return;
+  const { guild, author } = message;
+  const channelId = message.channel.id;
+  const config = await getInterjectConfig(guild.id);
+  if (!config.enabled || (config.channelId && config.channelId !== channelId)) return;
+  if (!isPublicChannel(guild, channelId) || !message.content) return;
+
+  const now = Date.now();
+  if (SERIOUS_RE.test(message.content)) { // 빼달라고 한 사람의 말이어도 분위기는 존중
+    interjectPausedUntil.set(channelId, now + 30 * 60000);
+    return;
+  }
+  if (config.noTease.includes(author.id)) return; // 세지도, AI 에 보내지도, 말 걸지도 않음
+
+  const live = liveOf(guild.id);
+  const mine = (live.users[author.id] ??= { messages: 0, swears: 0 });
+  const swears = countSwears(message.content);
+  mine.messages += 1;
+  mine.swears += swears;
+  dirtyLive.add(guild.id);
+
+  const recent = (recentChats.get(channelId) ?? []).filter((m) => now - m.createdAt < 10 * 60000).slice(-14);
+  recent.push({ content: message.content, authorId: author.id, channelId, createdAt: message.createdTimestamp, replyToUserId: message.mentions.repliedUser?.id ?? null });
+  recentChats.set(channelId, recent);
+
+  const { chance, dailyLimit, cooldownMin, silentCooldownMin } = CONFIG.INTERJECT;
+  const kind = swears ? 'swear' : MOOD_RE.test(message.content) ? 'mood' : 'normal';
+  if (kind === 'normal' && recent.length < 4) return;
+  if ((interjectPausedUntil.get(channelId) || 0) > now || live.calls >= dailyLimit || Math.random() >= chance[kind]) return;
+  interjectPausedUntil.set(channelId, now + cooldownMin * 60000); // 답을 기다리는 동안 겹쳐서 부르지 않게 먼저 잠금
+  live.calls += 1;
+
+  const { lines, members } = buildLines(guild, recent);
+  const target = `멤버${members.indexOf(author.id) + 1}`;
+  const res = await askAI({
+    tone: INTERJECT_TONE,
+    task: [
+      `대화 흐름을 읽고 마지막에 말한 ${target}에게 한마디 한다. mode 를 하나 고른다.`,
+      '기록: 장난스러운 욕이나 웃긴 말을 "기록했다"며 놀림 / 칭찬: 잘한 일이나 좋은 말 / 위로: 시험, 게임, 피곤함 같은 가벼운 속상함 (이때는 놀리지 않는다) / 드립: 흐름에 맞는 농담',
+      '침묵: 진짜로 다투거나 화난 것 같을 때, 누군가를 진심으로 욕할 때, 심각한 고민일 때, 끼어들면 어색할 때. 애매하면 침묵을 고른다.',
+      'message 는 45자 이내 한두 문장. 횟수나 숫자는 쓰지 않는다(봇이 따로 붙인다). 침묵이면 빈 문자열.',
+    ].join('\n'),
+    data: lines.join('\n'),
+    schema: objectSchema({ mode: { type: 'string', enum: ['기록', '칭찬', '위로', '드립', '침묵'] }, message: str('할 말') }),
+    maxTokens: 600,
+    maxWaitMs: 0,
+  });
+
+  const names = namesOf(guild);
+  const line = replaceMembers(cleanAI(res?.message, 80), (n) => (members[n - 1] ? names.user(members[n - 1]) : null), escapeMarkdown);
+  if (!line || res.mode === '침묵' || countSwears(line) || (interjectPausedUntil.get(channelId) || 0) > now + cooldownMin * 60000) {
+    if (interjectPausedUntil.get(channelId) === now + cooldownMin * 60000) interjectPausedUntil.set(channelId, now + silentCooldownMin * 60000);
+    return;
+  }
+  // 숫자는 AI 가 아니라 봇이 직접 센 값. 위로할 때는 욕 횟수를 들이대지 않음
+  const stat = swears && res.mode !== '위로'
+    ? `오늘 욕 ${fmt(mine.swears)}번째 · 메시지 ${fmt(mine.messages)}개 중`
+    : `오늘 메시지 ${fmt(mine.messages)}개째`;
+  await message.reply({
+    content: `${line}\n-# 📊 ${stat}`,
+    allowedMentions: { parse: [], repliedUser: false },
+    flags: MessageFlags.SuppressNotifications,
+  });
 }
 
 // ============================================================================
@@ -1547,6 +1796,7 @@ function buildReportEmbed(r, guild, label, member) {
     .setDescription([
       r.title ? `칭호 **${r.ai?.title ?? r.title.label}**` : null,
       `메시지 **${fmt(r.totalMessages)}개**${r.rank ? ` · 서버 **${fmt(r.rank)}위**` : ''} · 음성 **${fmtMinutes(r.totalVoiceMinutes)}**`,
+      r.totalSwears > 0 && !r.hideSwears ? `🤬 욕 **${fmt(r.totalSwears)}번** (전부 기록됨)` : null,
       r.firstActiveDate ? `-# ${r.firstActiveDate} ~ ${r.lastActiveDate}` : null,
     ].filter(Boolean).join('\n'))
     .addFields(
@@ -1568,6 +1818,7 @@ function buildServerReportEmbed(r, guild, label) {
     r.topUsers[0] ? `👑 수다왕 **${names.user(r.topUsers[0].userId)}** · ${fmt(r.topUsers[0].messageCount)}개` : null,
     r.nightOwl ? `🦉 올빼미상 **${names.user(r.nightOwl.userId)}** · 새벽 비율 ${Math.round(r.nightOwl.ratio * 100)}%` : null,
     r.reactionKing ? `💛 반응왕 **${names.user(r.reactionKing.userId)}** · ${fmt(r.reactionKing.count)}회` : null,
+    r.swearKing ? `🤬 입 험한 상 **${names.user(r.swearKing.userId)}** · ${fmt(r.swearKing.count)}번 (전부 기록됨)` : null,
   ].filter(Boolean);
 
   const embed = new EmbedBuilder()
@@ -1579,6 +1830,9 @@ function buildServerReportEmbed(r, guild, label) {
       { name: '📍 인기 채널', value: rankLines(r.topChannels, ([id, n]) => `#${names.channel(id)} · ${fmt(n)}개`), inline: true },
       { name: '🔤 유행어', value: rankLines(r.topWords, ([w, n]) => `${w} · ${fmt(n)}회`), inline: true },
     );
+  if (r.topPhrases.length) {
+    embed.addFields({ name: '🗣️ 유행 문장', value: rankLines(r.topPhrases, (p) => `"${escapeMarkdown(p.text)}" · ${fmt(p.n)}번`) });
+  }
   if (r.topics.length) {
     embed.addFields({
       name: '💬 이런 얘기를 했어요',
@@ -1597,7 +1851,7 @@ function buildServerReportEmbed(r, guild, label) {
       value: quoteMessage(guild, r.topReacted),
     });
   }
-  return embed.setFooter({ text: '올빼미상·반응왕은 메시지 10개 이상 보낸 멤버 중에서 선정' });
+  return embed.setFooter({ text: '올빼미상·반응왕·입 험한 상은 메시지 10개 이상 보낸 멤버 중에서 선정' });
 }
 
 function withCard(embed, cardBuffer) {
@@ -1627,16 +1881,16 @@ function monthlyTrend(rows, digests) {
 async function buildServerReportMessage(guild, { startDateStr, endDateStr, label }, { maxWaitMs = 8000 } = {}) {
   const rows = await db.getDailyAggregates({ guildId: guild.id, userId: null, startDateStr, endDateStr });
   if (!rows.length) return null;
-  // AI 분석은 2026년 12월부터 저장되므로 그 전 달은 조회하지 않음
-  const months = [...new Set(rows.map((a) => a.dateStr.slice(0, 7)))].filter((m) => m >= '2026-12');
+  const months = [...new Set(rows.map((a) => a.dateStr.slice(0, 7)))];
   const digests = await db.getDigests({ guildId: guild.id, months }).catch((e) => { console.error('[AI] 분석 기록 조회 실패:', e); return {}; });
-  const report = buildServerReport(rows, digests);
+  const noTease = (await getInterjectConfig(guild.id)).noTease;
+  const report = buildServerReport(rows, digests, noTease);
   report.review = await aiServerReview(
     report, monthlyTrend(rows, digests), `server|${guild.id}|${label}|${endDateStr}|${report.totalMessages}`, maxWaitMs
   );
   await fetchMembers(guild, [
     ...report.topUsers.slice(0, 5).map((u) => u.userId),
-    report.nightOwl?.userId, report.reactionKing?.userId, report.topReacted?.userId,
+    report.nightOwl?.userId, report.reactionKing?.userId, report.swearKing?.userId, report.topReacted?.userId,
   ].filter(Boolean));
   const card = await renderServerCard(
     report, { name: guild.name, iconURL: guild.iconURL({ extension: 'png', size: 256 }) }, namesOf(guild), label
@@ -1955,7 +2209,11 @@ async function runBackfill(guild, onProgress) {
       if (dateStr >= today) continue; // 아직 안 끝난 오늘은 내일 새벽 정기 집계가 처리
       if (b.lastRolledUpDate && b.distinctDates.indexOf(dateStr) <= b.distinctDates.indexOf(b.lastRolledUpDate)) continue;
       stopIfNearLimit('reads', 'writes');
-      if (!(await db.hasAggregateForDate({ guildId, dateStr }))) await rollupGuildDate(guildId, dateStr);
+      if (!(await db.hasAggregateForDate({ guildId, dateStr }))) {
+        const { messages } = await rollupGuildDate(guildId, dateStr);
+        // 과거 기록은 양이 많아 AI 없이 유행 문장만 뽑음
+        await saveDailyDigest(guild, dateStr, messages, { useAI: false }).catch((e) => console.error(`[백필] ${dateStr} 유행 문장 저장 실패:`, e));
+      }
       b.lastRolledUpDate = dateStr;
       await save();
       report();
@@ -2187,6 +2445,7 @@ const COMMANDS = [
       // 서버를 나간 유저도 기록은 볼 수 있도록 User 정보로 대체
       const member = await guild.members.fetch(user.id).catch(() => user);
       await fetchMembers(guild, report.topBuddies.map(([id]) => id));
+      report.hideSwears = (await getInterjectConfig(guild.id)).noTease.includes(user.id);
       report.ai = report.totalMessages > 0
         ? await aiPersonal(report, `user|${guild.id}|${user.id}|${period.label}|${period.endDateStr}|${report.totalMessages}`)
         : null;
@@ -2324,6 +2583,39 @@ const COMMANDS = [
     },
   },
   {
+    data: command('끼어들기', '통계봇이 가끔 대화에 끼어드는 기능을 설정합니다')
+      .addSubcommand((c) => c.setName('켜기').setDescription('공개 채널 대화에 가끔 끼어듭니다 (관리자 전용)')
+        .addChannelOption((o) => o.setName('채널').setDescription('한 채널에서만 (기본: 공개 채널 전부)').addChannelTypes(ChannelType.GuildText)))
+      .addSubcommand((c) => c.setName('끄기').setDescription('끼어들기를 끕니다 (관리자 전용)'))
+      .addSubcommand((c) => c.setName('나는빼줘').setDescription('나한테는 말 걸지 않고, 내 욕 횟수도 공개하지 않습니다'))
+      .addSubcommand((c) => c.setName('나도넣어줘').setDescription('다시 나한테도 말을 겁니다')),
+    async execute(interaction) {
+      const { guild, user, options } = interaction;
+      const answer = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
+      const sub = options.getSubcommand();
+      const { noTease } = await getInterjectConfig(guild.id);
+
+      if (sub === '나는빼줘') {
+        await setInterjectConfig(guild.id, { noTease: [...new Set([...noTease, user.id])] });
+        return answer('✅ 이제 말 걸지 않을게요. 욕 횟수와 "입 험한 상"에서도 빠져요. (메시지 통계는 그대로 집계돼요)');
+      }
+      if (sub === '나도넣어줘') {
+        await setInterjectConfig(guild.id, { noTease: noTease.filter((id) => id !== user.id) });
+        return answer('✅ 다시 기록 대상에 넣었어요. 각오하세요 📝');
+      }
+      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return answer('서버 관리 권한이 있는 사람만 켜고 끌 수 있어요.');
+      if (sub === '끄기') {
+        await setInterjectConfig(guild.id, { enabled: false });
+        return answer('✅ 끼어들기를 껐어요.');
+      }
+      if (!aiCanReadChat()) return answer('GROQ_API_KEY 가 없거나 AI_READ_CHAT 이 off 라서 켤 수 없어요.');
+      const channel = options.getChannel('채널');
+      if (channel && !isPublicChannel(guild, channel.id)) return answer('비공개 채널에서는 켤 수 없어요.');
+      await setInterjectConfig(guild.id, { enabled: true, channelId: channel?.id ?? null });
+      return answer(`✅ ${channel ?? '공개 채널 전체'}에서 가끔 끼어들게요. 싫은 사람은 \`/끼어들기 나는빼줘\`를 쓰면 돼요.`);
+    },
+  },
+  {
     data: command('사용량확인', '오늘 Firestore 사용량과 안전 한도를 확인합니다 (관리자 전용)', { admin: true }),
     async execute(interaction) {
       const { dateStr, counts, limits } = quota.usage();
@@ -2377,6 +2669,7 @@ async function onMessageCreate(message) {
       ?? await message.fetchReference().then((m) => m.author.id).catch(() => null);
   }
   await db.saveMessage(toSavedMessage(message, replyToUserId));
+  await maybeInterject(message);
 }
 
 async function onMessageUpdate(oldMessage, newMessage) {
@@ -2477,6 +2770,9 @@ function start() {
     partials: [Partials.Message, Partials.Reaction, Partials.User],
   });
   bindEvents(client);
+  setInterval(flushLiveStats, 5 * 60000).unref();
+  // 재배포로 꺼질 때 오늘 기록을 저장하고 종료
+  process.once('SIGTERM', () => flushLiveStats().finally(() => process.exit(0)));
 
   client.once(Events.ClientReady, async (c) => {
     console.log(`[시작] 로그인 완료: ${c.user.tag}`);
@@ -2496,7 +2792,7 @@ if (require.main === module) start();
 module.exports = {
   CONFIG, MemoryStore, createDualStore, COMMANDS, quota, bindEvents, runDailyMaintenance, runBackfill, buildWordFreq,
   buildReport, buildServerReport, classifyTopics, buildReportEmbed, buildServerReportEmbed, periodOf, zodiacOf,
-  buildTranscript, askAI, saveDailyDigest,
+  buildLines, chunkLines, findPhrases, countSwears, flushLiveStats, maybeInterject, askAI, saveDailyDigest,
   renderPersonalCard, renderServerCard, renderNewYearCard, buildNewYearMessage, buildServerReportMessage,
   _setDb: (store) => { db = store; },
 };
