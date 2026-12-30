@@ -2,6 +2,7 @@ const admin = require('firebase-admin');
 const dayjs = require('dayjs');
 const { DBAdapter } = require('./adapter');
 const { FIRESTORE_DELETE_BATCH_SIZE } = require('../config');
+const quotaGuard = require('../lib/quotaGuard');
 
 /**
  * Firestore 컬렉션 구조
@@ -16,6 +17,9 @@ const { FIRESTORE_DELETE_BATCH_SIZE } = require('../config');
  * 처음 실행 시 "FAILED_PRECONDITION: The query requires an index" 에러가 나면,
  * 에러 메시지 안에 색인을 바로 만들 수 있는 링크가 포함되어 있습니다. 그 링크 클릭 -> 색인 생성 -> 1~2분
  * 기다렸다가 다시 실행하면 해결됩니다 (Firestore가 복합 색인이 필요한 쿼리를 감지하면 항상 이렇게 안내함).
+ *
+ * 모든 읽기/쓰기/삭제는 lib/quotaGuard.js 로 카운트가 올라가서, 야간 cron/백필이
+ * 하루 할당량에 가까워지면 스스로 멈출 수 있게 함 (README "사용량 안전장치" 참고).
  */
 
 function initFirebaseApp() {
@@ -54,6 +58,7 @@ async function batchDeleteSnapshot(db, snapshot) {
     await batch.commit();
     deleted += chunk.length;
   }
+  quotaGuard.record('deletes', deleted);
   return deleted;
 }
 
@@ -62,16 +67,28 @@ class FirebaseAdapter extends DBAdapter {
     super();
     initFirebaseApp();
     this.db = admin.firestore();
+
+    // Firestore 내부 gRPC 클라이언트가 (특히 할당량 초과 같은 상황에서) 'error' 이벤트를
+    // 내보내는 경우가 있는데, 리스너가 하나도 없으면 Node가 프로세스를 강제 종료시킴.
+    // 여기서 직접 리스너를 달아 "로그만 남기고 계속 실행"되게 함 — 상위 try/catch 로는
+    // 못 잡는 패턴이라 반드시 소스(클라이언트 객체)에 직접 달아야 함.
+    if (typeof this.db.on === 'function') {
+      this.db.on('error', (err) => {
+        console.error('[firebaseAdapter] Firestore 클라이언트 오류(치명적이지 않음, 계속 실행):', err);
+      });
+    }
   }
 
   async saveMessage(message) {
     const id = `${message.guildId}_${message.messageId}`;
     await this.db.collection('messages').doc(id).set(message);
+    quotaGuard.record('writes');
   }
 
   async markMessageDeleted({ messageId, guildId }) {
     const id = `${guildId}_${messageId}`;
     await this.db.collection('messages').doc(id).set({ deleted: true }, { merge: true });
+    quotaGuard.record('writes');
   }
 
   async markMessageEdited({ messageId, guildId, newContent, editedAt }) {
@@ -80,14 +97,17 @@ class FirebaseAdapter extends DBAdapter {
       { content: newContent, lastEditedAt: editedAt, editedCount: admin.firestore.FieldValue.increment(1) },
       { merge: true }
     );
+    quotaGuard.record('writes');
   }
 
   async saveReaction(reaction) {
     await this.db.collection('reactions').add(reaction);
+    quotaGuard.record('writes');
   }
 
   async saveVoiceSession(session) {
     await this.db.collection('voiceSessions').add(session);
+    quotaGuard.record('writes');
   }
 
   async getRawLogsForDate({ guildId, dateStr }) {
@@ -108,6 +128,8 @@ class FirebaseAdapter extends DBAdapter {
         .get(),
     ]);
 
+    quotaGuard.record('reads', msgSnap.size + reactSnap.size + voiceSnap.size);
+
     return {
       messages: msgSnap.docs.map((d) => d.data()),
       reactions: reactSnap.docs.map((d) => d.data()),
@@ -118,6 +140,7 @@ class FirebaseAdapter extends DBAdapter {
   async saveDailyAggregate(aggregate) {
     const id = `${aggregate.guildId}_${aggregate.userId}_${aggregate.dateStr}`;
     await this.db.collection('dailyAggregates').doc(id).set(aggregate);
+    quotaGuard.record('writes');
   }
 
   async getDailyAggregates({ guildId, userId, startDateStr, endDateStr }) {
@@ -128,6 +151,7 @@ class FirebaseAdapter extends DBAdapter {
     if (userId) query = query.where('userId', '==', userId);
 
     const snap = await query.get();
+    quotaGuard.record('reads', snap.size);
     return snap.docs.map((d) => d.data());
   }
 
@@ -137,6 +161,7 @@ class FirebaseAdapter extends DBAdapter {
       .where('dateStr', '==', dateStr)
       .limit(1)
       .get();
+    quotaGuard.record('reads', snap.size || 1);
     return !snap.empty;
   }
 
@@ -148,6 +173,7 @@ class FirebaseAdapter extends DBAdapter {
       this.db.collection('reactions').where('guildId', '==', guildId).where('at', '<', cutoff).get(),
       this.db.collection('voiceSessions').where('guildId', '==', guildId).where('joinedAt', '<', cutoff).get(),
     ]);
+    quotaGuard.record('reads', msgSnap.size + reactSnap.size + voiceSnap.size);
 
     const [deletedMessages, deletedReactions, deletedVoiceSessions] = await Promise.all([
       batchDeleteSnapshot(this.db, msgSnap),
@@ -160,6 +186,7 @@ class FirebaseAdapter extends DBAdapter {
 
   async isOptedOut({ guildId, userId }) {
     const doc = await this.db.collection('optOuts').doc(`${guildId}_${userId}`).get();
+    quotaGuard.record('reads');
     return doc.exists;
   }
 
@@ -167,14 +194,17 @@ class FirebaseAdapter extends DBAdapter {
     const ref = this.db.collection('optOuts').doc(`${guildId}_${userId}`);
     if (optedOut) await ref.set({ guildId, userId, optedOutAt: Date.now() });
     else await ref.delete();
+    quotaGuard.record(optedOut ? 'writes' : 'deletes');
   }
 
   async saveGuildConfig({ guildId, config }) {
     await this.db.collection('guildConfigs').doc(guildId).set(config, { merge: true });
+    quotaGuard.record('writes');
   }
 
   async getGuildConfig({ guildId }) {
     const doc = await this.db.collection('guildConfigs').doc(guildId).get();
+    quotaGuard.record('reads');
     return doc.exists ? doc.data() : null;
   }
 }

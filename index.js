@@ -8,6 +8,17 @@ const { scheduleAutoReports } = require('./lib/autoReport');
 
 const db = getAdapter();
 
+// ---- 프로세스 전체가 죽지 않도록 하는 안전망 ----
+// Firestore 클라이언트 내부에서 우리 try/catch 범위 밖으로 'error' 이벤트가 튀는 경우가 있음
+// (예: 할당량 초과 재시도가 다 실패했을 때). Node 기본 동작은 이런 걸 만나면 프로세스를 통째로
+// 종료시키는데, 상시구동 봇은 그보다는 "에러 로그만 남기고 계속 동작"하는 게 훨씬 나음.
+process.on('unhandledRejection', (reason) => {
+  console.error('[index] 처리되지 않은 Promise 거부(unhandledRejection):', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[index] 처리되지 않은 예외(uncaughtException) — 봇은 계속 실행됩니다:', err);
+});
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,

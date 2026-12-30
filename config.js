@@ -40,4 +40,14 @@ module.exports = {
   // 자동 월간/연간 리포트 cron 스케줄
   AUTO_MONTHLY_REPORT_CRON: '0 9 1 * *', // 매월 1일 09:00 — 지난달 리포트
   AUTO_YEARLY_REPORT_CRON: '10 9 1 1 *',  // 1월 1일 09:10 — 작년 리포트
+
+  // Firestore 무료(Spark) 플랜 하루 할당량(쓰기/읽기/삭제 각 2만/5만/2만 건)에 도달하기 "전에"
+  // 미리 멈추기 위한 안전 마진. lib/quotaGuard.js 가 이 숫자를 기준으로 추적함.
+  // (주의: 이 카운터는 봇 프로세스 메모리에만 있어서 재시작하면 0으로 리셋됨 — 완벽한 보장은
+  // 아니고 "같은 프로세스가 켜져있는 동안 한 번에 너무 많이 쓰는 것"을 막는 느슨한 안전장치임)
+  FIRESTORE_DAILY_SAFETY_LIMITS: {
+    writes: 18000,
+    reads: 45000,
+    deletes: 18000,
+  },
 };

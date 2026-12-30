@@ -1,7 +1,10 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, AttachmentBuilder } = require('discord.js');
 const dayjs = require('dayjs');
 const { buildReport, buildServerReport, collectServerReportUserIds } = require('../lib/stats');
 const { buildReportEmbed, buildServerReportEmbed } = require('../lib/embedBuilder');
+const { renderPersonalCard, renderServerCard } = require('../lib/cardRenderer');
+
+const CARD_FILENAME = 'yearend-card.png';
 
 const data = new SlashCommandBuilder()
   .setName('연말정산')
@@ -69,8 +72,22 @@ async function execute(interaction, db) {
     const serverReport = buildServerReport(guildAggregates);
     const neededIds = collectServerReportUserIds(serverReport);
     if (neededIds.length) await guild.members.fetch({ user: neededIds }).catch(() => {});
+
+    const resolveName = (id) => guild.members.cache.get(id)?.displayName ?? guild.channels.cache.get(id)?.name ?? id;
+    const cardBuffer = await renderServerCard(
+      serverReport,
+      { name: guild.name, iconURL: guild.iconURL({ extension: 'png', size: 256 }) },
+      resolveName,
+      { label }
+    ).catch((e) => { console.error('[연말정산] 서버 카드 렌더링 실패:', e); return null; });
+
     const embed = buildServerReportEmbed(serverReport, guild, { label });
-    await interaction.editReply({ embeds: [embed] });
+    const files = [];
+    if (cardBuffer) {
+      files.push(new AttachmentBuilder(cardBuffer, { name: CARD_FILENAME }));
+      embed.setImage(`attachment://${CARD_FILENAME}`);
+    }
+    await interaction.editReply({ embeds: [embed], files });
     return;
   }
 
@@ -92,7 +109,19 @@ async function execute(interaction, db) {
   const member = await guild.members.fetch(targetUser.id);
   const embed = buildReportEmbed(report, guild, { label }, member);
 
-  await interaction.editReply({ embeds: [embed] });
+  const cardBuffer = await renderPersonalCard(
+    report,
+    { displayName: member.displayName, avatarURL: member.displayAvatarURL({ extension: 'png', size: 256 }) },
+    { label }
+  ).catch((e) => { console.error('[연말정산] 개인 카드 렌더링 실패:', e); return null; });
+
+  const files = [];
+  if (cardBuffer) {
+    files.push(new AttachmentBuilder(cardBuffer, { name: CARD_FILENAME }));
+    embed.setImage(`attachment://${CARD_FILENAME}`);
+  }
+
+  await interaction.editReply({ embeds: [embed], files });
 }
 
 module.exports = { data, execute };
